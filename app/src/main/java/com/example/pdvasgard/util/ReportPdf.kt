@@ -4,6 +4,11 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import com.example.pdvasgard.data.PAYMENT_PAYMENT
+import com.example.pdvasgard.data.PAYMENT_REFUND
+import com.example.pdvasgard.data.PAYMENT_RENTAL
+import com.example.pdvasgard.data.TYPE_VISITOR
+import com.example.pdvasgard.viewmodel.ComandaReport
 import com.example.pdvasgard.viewmodel.ComandaViewModel
 import com.example.pdvasgard.viewmodel.DayReport
 import java.io.File
@@ -43,6 +48,10 @@ object ReportPdf {
 
         w.text("RESUMO", 12f, bold = true, gap = 6f)
         w.text("Comandas fechadas: ${report.comandas.size}     Faturamento: R$ ${money(report.total)}", bold = true, gap = 8f)
+        w.text(
+            "Jogadores: ${report.playerCount}     Visitantes: ${report.visitorCount}     Fecharam zeradas: ${report.zeroedCount}",
+            gap = 8f
+        )
         w.text("Por forma de pagamento", bold = true)
         listOf(
             ComandaViewModel.PAY_CASH,
@@ -164,7 +173,132 @@ object ReportPdf {
         w.finish(file)
     }
 
+    /** Relatório de auditoria de uma comanda: dados, itens lançados e remoções autorizadas. */
+    fun writeComanda(report: ComandaReport, file: File) {
+        val doc = PdfDocument()
+        val w = Writer(doc)
+        val c = report.comanda
+
+        w.text("PDV ASGARD - RELATÓRIO DA COMANDA", 16f, bold = true, gap = 8f)
+        w.text(if (c.type == TYPE_VISITOR) "Visitante: ${c.playerName}" else "Jogador: ${c.playerName}")
+        if (c.playerPhone.isNotBlank()) w.text("Celular: ${formatPhone(c.playerPhone)}")
+        w.text("Aberta em ${dateFmt.format(Date(c.openedAt))} por ${c.openedBy ?: "-"}")
+        w.text(
+            if (c.closedAt != null) {
+                "Fechada em ${dateFmt.format(Date(c.closedAt))}"
+            } else {
+                "Comanda ainda aberta: relatório parcial"
+            },
+            gap = 8f
+        )
+        w.rule()
+
+        w.text("PAGAMENTOS", 12f, bold = true, gap = 6f)
+        w.row(
+            listOf(
+                Cell("Hora", MARGIN, 40f),
+                Cell("Tipo", 85f, 110f),
+                Cell("Forma", 200f, 100f),
+                Cell("Autorizado por", 305f, 130f),
+                Cell("Valor", RIGHT, 80f, right = true)
+            ),
+            bold = true
+        )
+        if (report.payments.isEmpty()) w.text("Nenhum pagamento registrado.")
+        report.payments.forEach { p ->
+            w.row(
+                listOf(
+                    Cell(timeFmt.format(Date(p.createdAt)), MARGIN, 40f),
+                    Cell(kindLabel(p.kind), 85f, 110f),
+                    Cell(paymentLabel(p.method), 200f, 100f),
+                    Cell(p.authorizedBy ?: "-", 305f, 130f),
+                    Cell("R$ ${money(p.amount)}", RIGHT, 80f, right = true)
+                )
+            )
+        }
+        w.row(
+            listOf(
+                Cell("Total dos itens", MARGIN, 300f),
+                Cell("R$ ${money(report.total)}", RIGHT, 150f, right = true)
+            ),
+            bold = true
+        )
+        w.row(
+            listOf(
+                Cell("Saldo a pagar", MARGIN, 300f),
+                Cell("R$ ${money(report.balance)}", RIGHT, 150f, right = true)
+            ),
+            bold = true
+        )
+        w.rule()
+
+        w.text("ITENS LANÇADOS", 12f, bold = true, gap = 6f)
+        w.row(
+            listOf(
+                Cell("Produto", MARGIN, 270f),
+                Cell("Qtd", 330f, 50f, right = true),
+                Cell("Unitário", 400f, 70f, right = true),
+                Cell("Subtotal", RIGHT, 80f, right = true)
+            ),
+            bold = true
+        )
+        if (report.items.isEmpty()) w.text("Nenhum item lançado.")
+        report.items.forEach { item ->
+            w.row(
+                listOf(
+                    Cell(item.description, MARGIN, 270f),
+                    Cell("${item.quantity}", 330f, 50f, right = true),
+                    Cell("R$ ${money(item.unitPrice)}", 400f, 70f, right = true),
+                    Cell("R$ ${money(item.unitPrice * item.quantity)}", RIGHT, 80f, right = true)
+                )
+            )
+        }
+        w.row(
+            listOf(
+                Cell("Total", MARGIN, 270f),
+                Cell("R$ ${money(report.total)}", RIGHT, 150f, right = true)
+            ),
+            bold = true
+        )
+        w.rule()
+
+        w.text("REMOÇÕES AUTORIZADAS", 12f, bold = true, gap = 6f)
+        w.row(
+            listOf(
+                Cell("Hora", MARGIN, 40f),
+                Cell("Item", 85f, 200f),
+                Cell("Qtd", 320f, 40f, right = true),
+                Cell("Valor", 400f, 60f, right = true),
+                Cell("Autorizado por", 425f, 130f)
+            ),
+            bold = true
+        )
+        if (report.removals.isEmpty()) w.text("Nenhuma remoção nesta comanda.")
+        report.removals.forEach { m ->
+            w.row(
+                listOf(
+                    Cell(timeFmt.format(Date(m.createdAt)), MARGIN, 40f),
+                    Cell(m.description, 85f, 200f),
+                    Cell("${m.quantity}", 320f, 40f, right = true),
+                    Cell("R$ ${money(m.amount)}", 400f, 60f, right = true),
+                    Cell(m.authorizedBy, 425f, 130f)
+                )
+            )
+        }
+        w.rule()
+        w.text("Gerado em ${dateFmt.format(Date())}", 8f, gap = 0f)
+
+        w.finish(file)
+    }
+
     private fun money(value: Double): String = String.format(pt, "%.2f", value)
+
+    private fun kindLabel(kind: String): String = when (kind) {
+        PAYMENT_RENTAL -> "Aluguel"
+        PAYMENT_PAYMENT -> "Pagamento"
+        PAYMENT_REFUND -> "Devolução"
+        else -> kind
+    }
 
     private fun paymentLabel(method: String?): String = when (method) {
         ComandaViewModel.PAY_CASH -> "Dinheiro"

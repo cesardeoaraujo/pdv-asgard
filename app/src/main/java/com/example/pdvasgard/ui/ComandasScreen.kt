@@ -28,16 +28,21 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import com.example.pdvasgard.data.Categories
 import com.example.pdvasgard.data.ComandaItemEntity
 import com.example.pdvasgard.data.ComandaSummary
+import com.example.pdvasgard.data.TYPE_PLAYER
+import com.example.pdvasgard.data.TYPE_VISITOR
 import com.example.pdvasgard.ui.components.AsgardBanner
 import com.example.pdvasgard.ui.components.AsgardCard
 import com.example.pdvasgard.ui.components.AsgardChip
@@ -72,10 +79,13 @@ import com.example.pdvasgard.ui.theme.asgardColors
 import com.example.pdvasgard.util.Pix
 import com.example.pdvasgard.util.PixConfig
 import com.example.pdvasgard.util.QrCode
+import com.example.pdvasgard.util.ReportPdf
+import com.example.pdvasgard.util.ReportShare
 import com.example.pdvasgard.util.formatBrl
 import com.example.pdvasgard.util.formatPhone
 import com.example.pdvasgard.viewmodel.ComandaViewModel
 import com.example.pdvasgard.viewmodel.OperatorViewModel
+import com.example.pdvasgard.viewmodel.cents
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,7 +93,7 @@ import java.util.Locale
 private class PendingRemoval(val item: ComandaItemEntity, val all: Boolean)
 
 /** Dados da comanda recém-fechada, para a sheet de confirmação. */
-private class ClosedInfo(val name: String, val total: Double, val method: String, val message: String)
+private class ClosedInfo(val name: String, val total: Double, val method: String?, val message: String)
 
 @Composable
 fun ComandasScreen(viewModel: ComandaViewModel, operatorViewModel: OperatorViewModel) {
@@ -109,6 +119,7 @@ fun ComandasScreen(viewModel: ComandaViewModel, operatorViewModel: OperatorViewM
         ComandasList(
             comandas = comandas,
             viewModel = viewModel,
+            pix = pix,
             operatorName = operator?.name,
             dayOpen = dayOpen,
             onOpen = { selectedId = it },
@@ -134,6 +145,7 @@ fun ComandasScreen(viewModel: ComandaViewModel, operatorViewModel: OperatorViewM
 private fun ComandasList(
     comandas: List<ComandaSummary>,
     viewModel: ComandaViewModel,
+    pix: PixConfig,
     operatorName: String?,
     dayOpen: Boolean,
     onOpen: (Long) -> Unit,
@@ -145,8 +157,24 @@ private fun ComandasList(
     var newPhone by remember { mutableStateOf("") }
     var newError by remember { mutableStateOf("") }
     var newOnList by remember { mutableStateOf(false) }
+    var newType by remember { mutableStateOf(TYPE_PLAYER) }
+    var newMethod by remember { mutableStateOf<String?>(null) }
+    var showPixOpen by remember { mutableStateOf(false) }
+    var pixReference by remember { mutableStateOf("") }
     val products by viewModel.products.collectAsState()
     val rental = products.firstOrNull { it.name == ComandaViewModel.rentalProductName(newOnList) }
+
+    // Abre a comanda com a forma de pagamento escolhida (null para visitante)
+    fun submitOpen(method: String?) {
+        viewModel.openComanda(newName, newPhone, newType, newOnList, method) { id, msg ->
+            if (id != null) {
+                showNew = false
+                onOpen(id)
+            } else {
+                newError = msg
+            }
+        }
+    }
 
     val q = query.trim()
     val digits = q.filter { it.isDigit() }
@@ -248,6 +276,9 @@ private fun ComandasList(
                         newName = ""
                         newPhone = ""
                         newError = ""
+                        newOnList = false
+                        newType = TYPE_PLAYER
+                        newMethod = null
                         showNew = true
                     }
                 }
@@ -255,20 +286,48 @@ private fun ComandasList(
         }
     }
 
-    if (showNew) {
+    if (showPixOpen) {
+        // Pix do aluguel: a comanda só é criada depois que o jogador confirma o pagamento
+        PixSheet(
+            reference = pixReference,
+            total = rental?.price ?: 0.0,
+            pix = pix,
+            onDismiss = { showPixOpen = false },
+            onReceived = {
+                showPixOpen = false
+                submitOpen(ComandaViewModel.PAY_PIX)
+            }
+        )
+    }
+
+    if (showNew && !showPixOpen) {
         AsgardSheet(onDismissRequest = { showNew = false }, title = "Nova comanda") {
+            // Tipo: jogador paga o aluguel agora; visitante só consome
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AsgardChip(
+                    text = "Jogador",
+                    selected = newType == TYPE_PLAYER,
+                    onClick = { newType = TYPE_PLAYER; newError = "" }
+                )
+                AsgardChip(
+                    text = "Visitante",
+                    selected = newType == TYPE_VISITOR,
+                    onClick = { newType = TYPE_VISITOR; newError = ""; newOnList = false; newMethod = null }
+                )
+            }
             AsgardTextField(
                 value = newName,
                 onValueChange = { newName = it },
-                label = "Nome do jogador"
+                label = if (newType == TYPE_VISITOR) "Nome do visitante" else "Nome do jogador"
             )
             AsgardTextField(
                 value = newPhone,
                 onValueChange = { newPhone = it },
-                label = "Celular",
+                label = if (newType == TYPE_VISITOR) "Celular (opcional)" else "Celular",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
             )
 
+            if (newType == TYPE_PLAYER) {
             // Escolha da tarifa: jogador na lista usa o preço "Aluguel do campo (lista)"
             Row(
                 modifier = Modifier
@@ -326,6 +385,31 @@ private fun ComandasList(
                 }
             }
 
+            // Forma de pagamento do aluguel: obrigatória para jogador
+            Text(
+                "FORMA DE PAGAMENTO DO ALUGUEL",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    ComandaViewModel.PAY_CASH,
+                    ComandaViewModel.PAY_CREDIT,
+                    ComandaViewModel.PAY_DEBIT,
+                    ComandaViewModel.PAY_PIX
+                ).forEach { method ->
+                    AsgardChip(
+                        text = ComandaViewModel.methodLabel(method),
+                        selected = newMethod == method,
+                        onClick = { newMethod = method; newError = "" }
+                    )
+                }
+            }
+            }
+
             if (newError.isNotBlank()) {
                 AsgardErrorText(newError)
             }
@@ -340,13 +424,19 @@ private fun ComandasList(
                     text = "Abrir",
                     modifier = Modifier.weight(2f),
                     onClick = {
-                        viewModel.openComanda(newName, newPhone, newOnList) { id, msg ->
-                            if (id != null) {
-                                showNew = false
-                                onOpen(id)
-                            } else {
-                                newError = msg
+                        val error = viewModel.validateOpening(newName, newPhone, newType, newMethod)
+                        when {
+                            error != null -> newError = error
+                            newType == TYPE_PLAYER && newMethod == ComandaViewModel.PAY_PIX -> {
+                                if (pix.isComplete) {
+                                    newError = ""
+                                    pixReference = "ASGARD${System.currentTimeMillis()}"
+                                    showPixOpen = true
+                                } else {
+                                    newError = "Cadastre o Pix do campo na aba Config antes de receber por Pix."
+                                }
                             }
+                            else -> submitOpen(if (newType == TYPE_PLAYER) newMethod else null)
                         }
                     }
                 )
@@ -370,7 +460,8 @@ private fun ComandaCard(comanda: ComandaSummary, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "${formatPhone(comanda.playerPhone)}  •  ${formatTime(comanda.openedAt)}" +
+                    (if (comanda.type == TYPE_VISITOR) "Visitante" else formatPhone(comanda.playerPhone)) +
+                        "  •  ${formatTime(comanda.openedAt)}" +
                         (comanda.openedBy?.let { "  •  $it" } ?: ""),
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted,
@@ -413,12 +504,39 @@ private fun ComandaDetail(
             bannerVisible = false
         }
     }
-    val visibleProducts = products.filter { pickerCategory == null || it.category == pickerCategory }
+    // Pagamentos da comanda (aluguel, saldo, devoluções) e o que ainda falta pagar
+    val payments by remember(comanda.id) { viewModel.paymentsOf(comanda.id) }
+        .collectAsState(initial = emptyList())
+    val paid = payments.sumOf { it.amount }
+    val balance = total - paid
 
-    fun finish(method: String) {
+    // Aluguel não entra na lista de produtos: é lançado na abertura da comanda
+    val visibleProducts = products.filter {
+        !ComandaViewModel.isRentalProduct(it.name) &&
+            (pickerCategory == null || it.category == pickerCategory)
+    }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun exportReport() {
+        scope.launch {
+            try {
+                val report = viewModel.buildComandaReport(comanda.id) ?: return@launch
+                val file = withContext(Dispatchers.IO) {
+                    ReportShare.comandaReportFile(context, comanda.id).also { ReportPdf.writeComanda(report, it) }
+                }
+                ReportShare.share(context, file, "Relatório da comanda")
+            } catch (e: Exception) {
+                onMessage("Erro ao gerar o relatório: ${e.localizedMessage}")
+            }
+        }
+    }
+
+    fun finish(method: String?) {
         viewModel.closeComanda(comanda.id, method) { ok, msg ->
             if (ok) {
-                onClosed(ClosedInfo(comanda.playerName, total, method, msg))
+                val lastMethod = method ?: payments.lastOrNull { it.amount > 0 }?.method
+                onClosed(ClosedInfo(comanda.playerName, total, lastMethod, msg))
                 onBack()
             } else {
                 onMessage(msg)
@@ -429,8 +547,20 @@ private fun ComandaDetail(
     Column(modifier = Modifier.fillMaxSize()) {
         AsgardTopBar(
             title = comanda.playerName,
-            subtitle = "Celular: ${formatPhone(comanda.playerPhone)}",
-            onBack = onBack
+            subtitle = listOfNotNull(
+                if (comanda.type == TYPE_VISITOR) "Visitante" else null,
+                comanda.playerPhone.takeIf { it.isNotBlank() }?.let { "Celular: ${formatPhone(it)}" }
+            ).joinToString("  •  "),
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = { exportReport() }, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ReceiptLong,
+                        contentDescription = "Gerar relatório da comanda",
+                        tint = TextPrimary,
+                    )
+                }
+            }
         )
 
         Box(modifier = Modifier
@@ -578,7 +708,13 @@ private fun ComandaDetail(
                 MoneyText(amount = total, style = MaterialTheme.typography.displaySmall)
             }
             Spacer(modifier = Modifier.width(12.dp))
-            AsgardPrimaryButton(text = "Fechar conta", onClick = { showPayment = true })
+            AsgardPrimaryButton(
+                text = "Fechar conta",
+                onClick = {
+                    // Saldo zero (aluguel já pago e sem consumo, ou visitante sem consumo): fecha sem cobrança
+                    if (cents(balance) > 0) showPayment = true else finish(null)
+                }
+            )
         }
     }
 
@@ -602,7 +738,8 @@ private fun ComandaDetail(
 
     if (showPayment) {
         PaymentSheet(
-            total = total,
+            total = balance,
+            paid = paid,
             onDismiss = { showPayment = false },
             onPick = { method ->
                 showPayment = false
@@ -621,8 +758,8 @@ private fun ComandaDetail(
 
     if (showPix) {
         PixSheet(
-            comandaId = comanda.id,
-            total = total,
+            reference = "ASGARD${comanda.id}",
+            total = balance,
             pix = pix,
             onDismiss = { showPix = false },
             onReceived = {
@@ -683,7 +820,7 @@ private fun SupervisorPinDialog(
 }
 
 @Composable
-private fun PaymentSheet(total: Double, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+private fun PaymentSheet(total: Double, paid: Double, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val options: List<Triple<String, String, ImageVector>> = listOf(
         Triple(ComandaViewModel.PAY_CASH, "Dinheiro", Icons.Default.Payments),
         Triple(ComandaViewModel.PAY_CREDIT, "Crédito", Icons.Default.CreditCard),
@@ -691,7 +828,11 @@ private fun PaymentSheet(total: Double, onDismiss: () -> Unit, onPick: (String) 
         Triple(ComandaViewModel.PAY_PIX, "Pix", Icons.Default.QrCode),
     )
     AsgardSheet(onDismissRequest = onDismiss, title = "Forma de pagamento") {
-        Text("Total", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+        Text(
+            if (paid > 0) "Saldo a pagar (já pago ${formatBrl(paid)})" else "Total",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted
+        )
         MoneyText(amount = total, style = MaterialTheme.typography.displaySmall)
         options.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -745,14 +886,14 @@ private fun PaymentOption(
 
 @Composable
 private fun PixSheet(
-    comandaId: Long,
+    reference: String,
     total: Double,
     pix: PixConfig,
     onDismiss: () -> Unit,
     onReceived: () -> Unit
 ) {
-    val payload = remember(comandaId, total, pix) {
-        Pix.payload(pix, total, "ASGARD$comandaId")
+    val payload = remember(reference, total, pix) {
+        Pix.payload(pix, total, reference)
     }
     val qr = remember(payload) { QrCode.bitmap(payload, 600) }
     AsgardSheet(onDismissRequest = onDismiss, title = "Pix") {
@@ -826,7 +967,7 @@ private fun ClosedSheet(info: ClosedInfo, onDismiss: () -> Unit) {
             color = asgardColors.success
         )
         Text(
-            "Forma de pagamento: ${paymentLabel(info.method)}",
+            if (info.method == null) "Sem cobrança: saldo zerado" else "Forma de pagamento: ${paymentLabel(info.method)}",
             style = MaterialTheme.typography.bodyMedium,
             color = TextPrimary
         )

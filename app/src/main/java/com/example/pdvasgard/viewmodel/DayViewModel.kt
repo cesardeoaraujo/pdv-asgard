@@ -8,6 +8,8 @@ import com.example.pdvasgard.data.AppPrefs
 import com.example.pdvasgard.data.ComandaEntity
 import com.example.pdvasgard.data.ComandaItemEntity
 import com.example.pdvasgard.data.ComandaMovementEntity
+import com.example.pdvasgard.data.TYPE_PLAYER
+import com.example.pdvasgard.data.TYPE_VISITOR
 import com.example.pdvasgard.data.WorkDayEntity
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,7 +27,11 @@ data class DayReport(
     val comandas: List<ReportComanda>,
     val items: List<ReportItem>,
     val removals: List<ComandaMovementEntity>,
-    val byPayment: Map<String, Double>
+    /** Líquido recebido por forma de pagamento: inclui aluguel de comandas abertas e devoluções (negativas). */
+    val byPayment: Map<String, Double>,
+    val playerCount: Int,
+    val visitorCount: Int,
+    val zeroedCount: Int
 ) {
     val total: Double
         get() = comandas.sumOf { it.total }
@@ -111,6 +117,13 @@ class DayViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Comandas fechadas de um dia, com o total, para a lista de auditoria. */
+    suspend fun closedComandasOf(dayId: Long): List<ReportComanda> =
+        comandaDao.closedOfDay(dayId).map { ReportComanda(it, comandaDao.totalOf(it.id)) }
+
+    /** Relatório de auditoria de uma comanda fechada. */
+    suspend fun buildComandaReport(comandaId: Long): ComandaReport? = loadComandaReport(comandaDao, comandaId)
+
     /** Monta o relatório de um dia (aberto ou fechado) a partir das comandas fechadas nele. */
     suspend fun buildReport(dayId: Long): DayReport? {
         val day = dayDao.getById(dayId) ?: return null
@@ -130,16 +143,19 @@ class DayViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             .sortedByDescending { it.amount }
-        val byPayment = rows
-            .groupBy { it.comanda.paymentMethod ?: "OUTROS" }
-            .mapValues { (_, list) -> list.sumOf { it.total } }
+        val byPayment = comandaDao.paymentsOfDay(dayId)
+            .groupBy { it.method }
+            .mapValues { (_, list) -> list.sumOf { it.amount } }
 
         return DayReport(
             day = day,
             comandas = rows,
             items = items,
             removals = comandaDao.movementsOfDay(dayId),
-            byPayment = byPayment
+            byPayment = byPayment,
+            playerCount = rows.count { it.comanda.type == TYPE_PLAYER },
+            visitorCount = rows.count { it.comanda.type == TYPE_VISITOR },
+            zeroedCount = rows.count { cents(it.total) == 0L }
         )
     }
 }

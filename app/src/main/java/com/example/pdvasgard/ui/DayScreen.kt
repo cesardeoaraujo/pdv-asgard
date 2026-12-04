@@ -4,6 +4,8 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.pdvasgard.data.TYPE_VISITOR
 import com.example.pdvasgard.data.WorkDayEntity
 import com.example.pdvasgard.ui.components.AsgardCard
 import com.example.pdvasgard.ui.components.AsgardDialog
@@ -39,9 +42,11 @@ import com.example.pdvasgard.ui.theme.asgardColors
 import com.example.pdvasgard.util.ReportPdf
 import com.example.pdvasgard.util.ReportShare
 import com.example.pdvasgard.util.formatBrl
+import com.example.pdvasgard.util.formatPhone
 import com.example.pdvasgard.viewmodel.ComandaViewModel
 import com.example.pdvasgard.viewmodel.DayReport
 import com.example.pdvasgard.viewmodel.DayViewModel
+import com.example.pdvasgard.viewmodel.ReportComanda
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,6 +58,7 @@ import kotlin.math.abs
 private val pt = Locale.forLanguageTag("pt-BR")
 private val dateFmt = SimpleDateFormat("dd/MM/yyyy HH:mm", pt)
 private val dayFmt = SimpleDateFormat("dd/MM/yyyy", pt)
+private val timeFmt = SimpleDateFormat("HH:mm", pt)
 
 @Composable
 fun DayScreen(viewModel: DayViewModel) {
@@ -65,6 +71,7 @@ fun DayScreen(viewModel: DayViewModel) {
     var preview by remember { mutableStateOf<DayReport?>(null) }
     var showOpen by remember { mutableStateOf(false) }
     var showClose by remember { mutableStateOf(false) }
+    var auditDayId by remember { mutableStateOf<Long?>(null) }
 
     // Prévia do dia aberto: recalculada quando o dia muda ou uma comanda abre/fecha
     LaunchedEffect(openDay?.id, openCount) {
@@ -79,6 +86,20 @@ fun DayScreen(viewModel: DayViewModel) {
                     ReportShare.reportFile(context, dayId).also { ReportPdf.write(report, it) }
                 }
                 ReportShare.share(context, file)
+            } catch (e: Exception) {
+                Toast.makeText(context, "Erro ao gerar o relatório: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun exportComanda(comandaId: Long) {
+        scope.launch {
+            try {
+                val report = viewModel.buildComandaReport(comandaId) ?: return@launch
+                val file = withContext(Dispatchers.IO) {
+                    ReportShare.comandaReportFile(context, comandaId).also { ReportPdf.writeComanda(report, it) }
+                }
+                ReportShare.share(context, file, "Relatório da comanda")
             } catch (e: Exception) {
                 Toast.makeText(context, "Erro ao gerar o relatório: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
             }
@@ -154,6 +175,11 @@ fun DayScreen(viewModel: DayViewModel) {
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        AsgardSecondaryButton(
+                            text = "Comandas do dia",
+                            onClick = { auditDayId = day.id },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     } else {
                         Text(
                             "Abra o dia para começar a lançar comandas.",
@@ -186,6 +212,14 @@ fun DayScreen(viewModel: DayViewModel) {
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
+                item {
+                    Text(
+                        "Jogadores: ${p?.playerCount ?: 0}   •   Visitantes: ${p?.visitorCount ?: 0}   •   " +
+                            "Fecharam zeradas: ${p?.zeroedCount ?: 0}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
                 }
                 item {
                     AsgardCard {
@@ -237,7 +271,11 @@ fun DayScreen(viewModel: DayViewModel) {
                 }
             }
             items(closedDays, key = { it.id }) { closedDay ->
-                ClosedDayRow(day = closedDay, onPdf = { export(closedDay.id) })
+                ClosedDayRow(
+                    day = closedDay,
+                    onComandas = { auditDayId = closedDay.id },
+                    onPdf = { export(closedDay.id) }
+                )
             }
         }
     }
@@ -255,6 +293,15 @@ fun DayScreen(viewModel: DayViewModel) {
                     }
                 }
             }
+        )
+    }
+
+    auditDayId?.let { id ->
+        ComandasOfDaySheet(
+            dayId = id,
+            viewModel = viewModel,
+            onDismiss = { auditDayId = null },
+            onExport = { comandaId -> exportComanda(comandaId) }
         )
     }
 
@@ -296,7 +343,7 @@ private fun OliveBlock(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun ClosedDayRow(day: WorkDayEntity, onPdf: () -> Unit) {
+private fun ClosedDayRow(day: WorkDayEntity, onComandas: () -> Unit, onPdf: () -> Unit) {
     AsgardCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -317,9 +364,72 @@ private fun ClosedDayRow(day: WorkDayEntity, onPdf: () -> Unit) {
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            AsgardSecondaryButton(text = "Relatório PDF", onClick = onPdf)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AsgardSecondaryButton(text = "Comandas", onClick = onComandas)
+                AsgardSecondaryButton(text = "Relatório PDF", onClick = onPdf)
+            }
         }
     }
+}
+
+/** Lista as comandas fechadas de um dia para auditoria. Tocar numa comanda gera o PDF dela. */
+@Composable
+private fun ComandasOfDaySheet(
+    dayId: Long,
+    viewModel: DayViewModel,
+    onDismiss: () -> Unit,
+    onExport: (Long) -> Unit
+) {
+    var comandas by remember(dayId) { mutableStateOf<List<ReportComanda>?>(null) }
+    LaunchedEffect(dayId) { comandas = viewModel.closedComandasOf(dayId) }
+
+    AsgardSheet(onDismissRequest = onDismiss, title = "Comandas do dia") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val list = comandas
+            when {
+                list == null -> Text("Carregando...", color = TextMuted)
+                list.isEmpty() -> Text("Nenhuma comanda fechada neste dia.", color = TextMuted)
+                else -> {
+                    Text(
+                        "Toque em uma comanda para gerar o relatório PDF.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
+                    list.forEach { rc ->
+                        val c = rc.comanda
+                        AsgardCard(onClick = { onExport(c.id) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(c.playerName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                                    Text(
+                                        "${if (c.type == TYPE_VISITOR) "Visitante" else formatPhone(c.playerPhone)} • " +
+                                            "${timeFmt.format(Date(c.closedAt ?: c.openedAt))} • " +
+                                            "${paymentName(c.paymentMethod)} • ${c.openedBy ?: "-"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextMuted
+                                    )
+                                }
+                                MoneyText(amount = rc.total, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun paymentName(method: String?): String = when (method) {
+    ComandaViewModel.PAY_CASH -> "Dinheiro"
+    ComandaViewModel.PAY_CREDIT -> "Crédito"
+    ComandaViewModel.PAY_DEBIT -> "Débito"
+    ComandaViewModel.PAY_PIX -> "Pix"
+    else -> "-"
 }
 
 @Composable

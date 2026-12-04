@@ -13,13 +13,18 @@ object ReportShare {
         return File(dir, "relatorio-dia-$dayId.pdf")
     }
 
-    fun share(context: Context, file: File) {
+    fun comandaReportFile(context: Context, comandaId: Long): File {
+        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+        return File(dir, "relatorio-comanda-$comandaId.pdf")
+    }
+
+    fun share(context: Context, file: File, title: String = "Relatório do dia") {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(send, "Relatório do dia"))
+        context.startActivity(Intent.createChooser(send, title))
     }
 }

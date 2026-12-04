@@ -16,10 +16,11 @@ import kotlinx.coroutines.launch
         ComandaEntity::class,
         ComandaItemEntity::class,
         ComandaMovementEntity::class,
+        ComandaPaymentEntity::class,
         OperatorEntity::class,
         WorkDayEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -110,6 +111,36 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 -> v6: tipo da comanda (jogador/visitante), pagamentos da comanda (aluguel na
+         * abertura, saldo no fechamento e devoluções) e marca do aluguel nos itens.
+         * Os pagamentos das comandas já fechadas são copiados de paidTotal/paymentMethod,
+         * para o relatório continuar igual.
+         */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `comandas` ADD COLUMN `type` TEXT NOT NULL DEFAULT 'JOGADOR'")
+                db.execSQL("ALTER TABLE `comanda_items` ADD COLUMN `isRental` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "UPDATE `comanda_items` SET `isRental` = 1 WHERE `productId` IS NULL " +
+                        "AND (`description` = 'Aluguel do campo' OR `description` = 'Aluguel do campo (lista)')"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `comanda_payments` (" +
+                        "`id` INTEGER NOT NULL, `comandaId` INTEGER NOT NULL, `method` TEXT NOT NULL, " +
+                        "`amount` REAL NOT NULL, `kind` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "`authorizedBy` TEXT, PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`comandaId`) REFERENCES `comandas`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_comanda_payments_comandaId` ON `comanda_payments` (`comandaId`)")
+                db.execSQL(
+                    "INSERT INTO comanda_payments (comandaId, method, amount, kind, createdAt, authorizedBy) " +
+                        "SELECT id, paymentMethod, paidTotal, 'PAGAMENTO', COALESCE(closedAt, openedAt), NULL " +
+                        "FROM comandas WHERE isOpen = 0 AND paymentMethod IS NOT NULL AND paidTotal IS NOT NULL AND paidTotal > 0"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -117,7 +148,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "asgard_pdv_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .addCallback(DatabaseCallback())
                     .build()
                 INSTANCE = instance

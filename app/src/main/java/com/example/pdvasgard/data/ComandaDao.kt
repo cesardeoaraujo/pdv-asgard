@@ -21,7 +21,7 @@ interface ComandaDao {
 
     @Query(
         "SELECT c.id AS id, c.playerName AS playerName, c.playerPhone AS playerPhone, " +
-            "c.openedAt AS openedAt, c.openedBy AS openedBy, " +
+            "c.openedAt AS openedAt, c.openedBy AS openedBy, c.type AS type, " +
             "COALESCE(SUM(i.unitPrice * i.quantity), 0) AS total " +
             "FROM comandas c LEFT JOIN comanda_items i ON i.comandaId = c.id " +
             "WHERE c.isOpen = 1 GROUP BY c.id ORDER BY c.openedAt DESC"
@@ -52,6 +52,26 @@ interface ComandaDao {
     @Insert
     suspend fun insertMovement(movement: ComandaMovementEntity): Long
 
+    @Insert
+    suspend fun insertPayment(payment: ComandaPaymentEntity): Long
+
+    @Query("SELECT * FROM comanda_payments WHERE comandaId = :comandaId ORDER BY id ASC")
+    fun getPayments(comandaId: Long): Flow<List<ComandaPaymentEntity>>
+
+    @Query("SELECT * FROM comanda_payments WHERE comandaId = :comandaId ORDER BY id ASC")
+    suspend fun paymentsOf(comandaId: Long): List<ComandaPaymentEntity>
+
+    /** Soma de tudo que entrou (positivo) ou saiu (devolução, negativo) da comanda. */
+    @Query("SELECT COALESCE(SUM(amount), 0) FROM comanda_payments WHERE comandaId = :comandaId")
+    suspend fun paidOf(comandaId: Long): Double
+
+    /** Pagamentos de todas as comandas do dia, abertas ou fechadas, para o caixa. */
+    @Query(
+        "SELECT p.* FROM comanda_payments p INNER JOIN comandas c ON c.id = p.comandaId " +
+            "WHERE c.dayId = :dayId ORDER BY p.id ASC"
+    )
+    suspend fun paymentsOfDay(dayId: Long): List<ComandaPaymentEntity>
+
     @Query("SELECT COUNT(*) FROM comandas WHERE isOpen = 1")
     fun countOpen(): Flow<Int>
 
@@ -63,6 +83,9 @@ interface ComandaDao {
 
     @Query("SELECT * FROM comanda_items WHERE comandaId = :comandaId ORDER BY id ASC")
     suspend fun itemsOnce(comandaId: Long): List<ComandaItemEntity>
+
+    @Query("SELECT * FROM comanda_movements WHERE comandaId = :comandaId ORDER BY createdAt ASC")
+    suspend fun movementsOf(comandaId: Long): List<ComandaMovementEntity>
 
     @Query(
         "SELECT m.* FROM comanda_movements m INNER JOIN comandas c ON c.id = m.comandaId " +
