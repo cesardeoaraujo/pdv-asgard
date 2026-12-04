@@ -1,20 +1,28 @@
 package com.example.pdvasgard.ui
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -22,19 +30,43 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.pdvasgard.data.Categories
 import com.example.pdvasgard.data.ComandaItemEntity
 import com.example.pdvasgard.data.ComandaSummary
+import com.example.pdvasgard.ui.components.AsgardCard
+import com.example.pdvasgard.ui.components.AsgardChip
+import com.example.pdvasgard.ui.components.AsgardDangerButton
+import com.example.pdvasgard.ui.components.AsgardDialog
+import com.example.pdvasgard.ui.components.AsgardErrorText
+import com.example.pdvasgard.ui.components.AsgardPrimaryButton
+import com.example.pdvasgard.ui.components.AsgardSecondaryButton
+import com.example.pdvasgard.ui.components.AsgardSheet
+import com.example.pdvasgard.ui.components.AsgardTabs
+import com.example.pdvasgard.ui.components.AsgardTextField
+import com.example.pdvasgard.ui.components.AsgardTopBar
+import com.example.pdvasgard.ui.components.EmptyState
+import com.example.pdvasgard.ui.components.InitialsAvatar
+import com.example.pdvasgard.ui.components.MoneyText
+import com.example.pdvasgard.ui.components.StatCard
+import com.example.pdvasgard.ui.components.AsgardStamp
+import com.example.pdvasgard.ui.theme.CutShape
+import com.example.pdvasgard.ui.theme.DangerText
+import com.example.pdvasgard.ui.theme.Orange
+import com.example.pdvasgard.ui.theme.QrFrame
+import com.example.pdvasgard.ui.theme.TextMuted
+import com.example.pdvasgard.ui.theme.TextPrimary
+import com.example.pdvasgard.ui.theme.asgardColors
 import com.example.pdvasgard.util.Pix
-import com.example.pdvasgard.util.formatPhone
 import com.example.pdvasgard.util.PixConfig
 import com.example.pdvasgard.util.QrCode
+import com.example.pdvasgard.util.formatBrl
+import com.example.pdvasgard.util.formatPhone
 import com.example.pdvasgard.viewmodel.ComandaViewModel
 import com.example.pdvasgard.viewmodel.OperatorViewModel
 import java.text.SimpleDateFormat
@@ -42,6 +74,9 @@ import java.util.Date
 import java.util.Locale
 
 private class PendingRemoval(val item: ComandaItemEntity, val all: Boolean)
+
+/** Dados da comanda recém-fechada, para a sheet de confirmação. */
+private class ClosedInfo(val name: String, val total: Double, val method: String, val message: String)
 
 @Composable
 fun ComandasScreen(viewModel: ComandaViewModel, operatorViewModel: OperatorViewModel) {
@@ -51,6 +86,7 @@ fun ComandasScreen(viewModel: ComandaViewModel, operatorViewModel: OperatorViewM
     val dayOpen by viewModel.isDayOpen.collectAsState()
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var message by remember { mutableStateOf("") }
+    var closed by remember { mutableStateOf<ClosedInfo?>(null) }
 
     val selected = comandas.find { it.id == selectedId }
     if (selectedId != null && selected != null) {
@@ -59,7 +95,8 @@ fun ComandasScreen(viewModel: ComandaViewModel, operatorViewModel: OperatorViewM
             viewModel = viewModel,
             pix = pix,
             onBack = { selectedId = null },
-            onMessage = { message = it }
+            onMessage = { message = it },
+            onClosed = { closed = it }
         )
     } else {
         ComandasList(
@@ -73,18 +110,19 @@ fun ComandasScreen(viewModel: ComandaViewModel, operatorViewModel: OperatorViewM
     }
 
     if (message.isNotBlank()) {
-        AlertDialog(
+        AsgardDialog(
             onDismissRequest = { message = "" },
-            title = { Text("PDV Asgard") },
-            text = { Text(message) },
-            confirmButton = {
-                Button(onClick = { message = "" }) { Text("OK") }
-            }
+            title = "PDV Asgard",
+            text = { Text(message, style = MaterialTheme.typography.bodyLarge, color = TextPrimary) },
+            confirmButton = { AsgardPrimaryButton(text = "OK", onClick = { message = "" }) }
         )
+    }
+
+    closed?.let { info ->
+        ClosedSheet(info = info, onDismiss = { closed = null })
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ComandasList(
     comandas: List<ComandaSummary>,
@@ -107,16 +145,92 @@ private fun ComandasList(
             it.playerName.contains(q, ignoreCase = true) ||
             (digits.isNotEmpty() && it.playerPhone.contains(digits))
     }
+    val totalOpen = comandas.sumOf { it.total }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Comandas do dia", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    Column(modifier = Modifier.fillMaxSize()) {
+        AsgardTopBar(
+            title = "Comandas do dia",
+            subtitle = operatorName?.let { "Vendedor: $it" } ?: "Nenhum vendedor selecionado na aba Config",
+            stamp = {
+                AsgardStamp(
+                    text = if (dayOpen) "Dia aberto" else "Dia fechado",
+                    color = if (dayOpen) asgardColors.success else asgardColors.danger
+                )
+            }
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            if (!dayOpen) {
+                AsgardCard(borderColor = asgardColors.danger) {
+                    Text(
+                        "Dia fechado. Abra o dia na aba Dia para lançar comandas.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DangerText
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            AsgardTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = "Buscar por nome ou celular",
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
             )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatCard(
+                    label = "Abertas",
+                    value = "${comandas.size}",
+                    modifier = Modifier.weight(1f),
+                    valueColor = TextPrimary
+                )
+                StatCard(
+                    label = "Total em aberto",
+                    value = formatBrl(totalOpen),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (filtered.isEmpty()) {
+                EmptyState(
+                    icon = Icons.Default.Groups,
+                    message = if (comandas.isEmpty()) {
+                        "Nenhuma comanda aberta. Toque em 'Nova comanda'."
+                    } else {
+                        "Nenhuma comanda encontrada."
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filtered, key = { it.id }) { comanda ->
+                        ComandaCard(comanda = comanda, onClick = { onOpen(comanda.id) })
+                    }
+                }
+            }
+        }
+
+        // Ação principal em largura total, no rodapé
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(asgardColors.surfaceAlt)
+                .padding(16.dp)
+        ) {
+            AsgardPrimaryButton(
+                text = "Nova comanda",
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     if (!dayOpen) {
                         onMessage("Abra o dia na aba Dia antes de abrir comandas.")
@@ -126,168 +240,125 @@ private fun ComandasList(
                         newError = ""
                         showNew = true
                     }
-                },
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Nova comanda") }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp)
-        ) {
-            if (!dayOpen) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Text(
-                        "Dia fechado. Abra o dia na aba Dia para lançar comandas.",
-                        modifier = Modifier.padding(12.dp),
-                        fontWeight = FontWeight.Bold
-                    )
                 }
-            }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("Buscar por nome ou celular") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                "${comandas.size} comanda(s) aberta(s)  •  Total em aberto: R$ %.2f".format(comandas.sumOf { it.total }) +
-                    (operatorName?.let { "  •  Vendedor: $it" } ?: "  •  Nenhum vendedor selecionado na aba Config"),
-                fontSize = 12.sp,
-                color = Color.Gray
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (filtered.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (comandas.isEmpty()) {
-                            "Nenhuma comanda aberta. Toque em 'Nova comanda'."
-                        } else {
-                            "Nenhuma comanda encontrada."
-                        },
-                        color = Color.Gray
-                    )
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 88.dp)
-                ) {
-                    items(filtered, key = { it.id }) { comanda ->
-                        ComandaCard(comanda = comanda, onClick = { onOpen(comanda.id) })
-                    }
-                }
-            }
         }
     }
 
     if (showNew) {
-        AlertDialog(
-            onDismissRequest = { showNew = false },
-            title = { Text("Abrir nova comanda") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = newName,
-                        onValueChange = { newName = it },
-                        label = { Text("Nome do jogador") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = newPhone,
-                        onValueChange = { newPhone = it },
-                        label = { Text("Celular") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+        AsgardSheet(onDismissRequest = { showNew = false }, title = "Nova comanda") {
+            AsgardTextField(
+                value = newName,
+                onValueChange = { newName = it },
+                label = "Nome do jogador"
+            )
+            AsgardTextField(
+                value = newPhone,
+                onValueChange = { newPhone = it },
+                label = "Celular",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+            )
+
+            // Bloco oliva com o aluguel lançado automaticamente
+            val blockShape = MaterialTheme.shapes.medium
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(blockShape)
+                    .background(asgardColors.olive)
+                    .border(1.dp, asgardColors.oliveBorder, blockShape)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    "LANÇADO AUTOMATICAMENTE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = asgardColors.oliveText
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
-                        text = "Será lançado automaticamente: ${ComandaViewModel.RENTAL_DESCRIPTION} " +
-                            "(R$ %.2f)".format(ComandaViewModel.RENTAL_FEE),
-                        fontSize = 13.sp,
-                        color = Color.Gray
+                        ComandaViewModel.RENTAL_DESCRIPTION,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
                     )
-                    if (newError.isNotBlank()) {
-                        Text(newError, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-                    }
+                    MoneyText(
+                        amount = ComandaViewModel.RENTAL_FEE,
+                        style = MaterialTheme.typography.titleMedium
+                    )
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    viewModel.openComanda(newName, newPhone) { id, msg ->
-                        if (id != null) {
-                            showNew = false
-                            onOpen(id)
-                        } else {
-                            newError = msg
+            }
+
+            if (newError.isNotBlank()) {
+                AsgardErrorText(newError)
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AsgardSecondaryButton(
+                    text = "Cancelar",
+                    onClick = { showNew = false },
+                    modifier = Modifier.weight(1f)
+                )
+                AsgardPrimaryButton(
+                    text = "Abrir",
+                    modifier = Modifier.weight(2f),
+                    onClick = {
+                        viewModel.openComanda(newName, newPhone) { id, msg ->
+                            if (id != null) {
+                                showNew = false
+                                onOpen(id)
+                            } else {
+                                newError = msg
+                            }
                         }
                     }
-                }) {
-                    Text("Abrir")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNew = false }) { Text("Cancelar") }
+                )
             }
-        )
+        }
     }
 }
 
 @Composable
 private fun ComandaCard(comanda: ComandaSummary, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    AsgardCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            InitialsAvatar(name = comanda.playerName)
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(comanda.playerName, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Celular: ${formatPhone(comanda.playerPhone)}  •  ${formatTime(comanda.openedAt)}" +
-                        (comanda.openedBy?.let { "  •  Vendedor: $it" } ?: ""),
-                    fontSize = 12.sp,
-                    color = Color.Gray
+                    comanda.playerName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${formatPhone(comanda.playerPhone)}  •  ${formatTime(comanda.openedAt)}" +
+                        (comanda.openedBy?.let { "  •  $it" } ?: ""),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = "R$ %.2f".format(comanda.total),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Spacer(modifier = Modifier.width(8.dp))
+            MoneyText(amount = comanda.total, style = MaterialTheme.typography.titleLarge)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ComandaDetail(
     comanda: ComandaSummary,
     viewModel: ComandaViewModel,
     pix: PixConfig,
     onBack: () -> Unit,
-    onMessage: (String) -> Unit
+    onMessage: (String) -> Unit,
+    onClosed: (ClosedInfo) -> Unit
 ) {
     val consumo by remember(comanda.id) { viewModel.itemsOf(comanda.id) }
         .collectAsState(initial = emptyList())
@@ -298,12 +369,13 @@ private fun ComandaDetail(
     var showPayment by remember { mutableStateOf(false) }
     var showPix by remember { mutableStateOf(false) }
     var pickerCategory by remember { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     val visibleProducts = products.filter { pickerCategory == null || it.category == pickerCategory }
 
     fun finish(method: String) {
         viewModel.closeComanda(comanda.id, method) { ok, msg ->
             if (ok) {
-                onMessage("$msg\nTotal: R$ %.2f (${paymentLabel(method)})".format(total))
+                onClosed(ClosedInfo(comanda.playerName, total, method, msg))
                 onBack()
             } else {
                 onMessage(msg)
@@ -311,138 +383,98 @@ private fun ComandaDetail(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(comanda.playerName, fontWeight = FontWeight.Bold)
-                        Text("Celular: ${formatPhone(comanda.playerPhone)}", fontSize = 12.sp)
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            )
-        },
-        bottomBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("Total da comanda", fontSize = 13.sp, color = Color.Gray)
-                    Text(
-                        "R$ %.2f".format(total),
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Button(
-                    onClick = { showPayment = true },
-                    modifier = Modifier.height(50.dp)
-                ) {
-                    Text("FECHAR CONTA", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    ) { padding ->
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        AsgardTopBar(
+            title = comanda.playerName,
+            subtitle = "Celular: ${formatPhone(comanda.playerPhone)}",
+            onBack = onBack
+        )
+
+        BoxWithConstraints(modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()) {
             val compact = maxWidth < 600.dp
-            var tab by rememberSaveable { mutableStateOf(0) }
 
             // Consumo lançado na comanda
             val consumoPane: @Composable (Modifier) -> Unit = { paneModifier ->
-            Column(modifier = paneModifier) {
-                if (!compact) {
-                    Text("Consumo", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(8.dp))
+                Column(modifier = paneModifier) {
+                    if (!compact) {
+                        PaneTitle("Consumo")
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    if (consumo.isEmpty()) {
+                        EmptyState(
+                            icon = Icons.Default.Inventory,
+                            message = "Nenhum item lançado. Escolha produtos ao lado."
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(consumo, key = { it.id }) { item ->
+                                ComandaItemRow(
+                                    item = item,
+                                    onRemoveOne = { pendingRemoval = PendingRemoval(item, all = false) },
+                                    onRemoveAll = { pendingRemoval = PendingRemoval(item, all = true) }
+                                )
+                            }
+                        }
+                    }
                 }
-                if (consumo.isEmpty()) {
-                    Text("Nenhum item lançado.", color = Color.Gray)
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+            }
+
+            // Produtos para lançar na comanda
+            val productPane: @Composable (Modifier) -> Unit = { paneModifier ->
+                Column(modifier = paneModifier) {
+                    if (!compact) {
+                        PaneTitle("Adicionar produto")
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(consumo, key = { it.id }) { item ->
-                            ComandaItemRow(
-                                item = item,
-                                onRemoveOne = { pendingRemoval = PendingRemoval(item, all = false) },
-                                onRemoveAll = { pendingRemoval = PendingRemoval(item, all = true) }
+                        AsgardChip(
+                            text = "Todos",
+                            selected = pickerCategory == null,
+                            onClick = { pickerCategory = null }
+                        )
+                        Categories.all.forEach { cat ->
+                            AsgardChip(
+                                text = cat,
+                                selected = pickerCategory == cat,
+                                onClick = { pickerCategory = cat }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(160.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        gridItems(visibleProducts, key = { it.id }) { product ->
+                            ProductCard(
+                                product = product,
+                                onProductClick = {
+                                    viewModel.addProduct(comanda.id, product) { ok, msg -> if (!ok) onMessage(msg) }
+                                }
                             )
                         }
                     }
                 }
             }
 
-        }
-
-            // Produtos para lançar na comanda
-            val productPane: @Composable (Modifier) -> Unit = { paneModifier ->
-            Column(modifier = paneModifier) {
-                if (!compact) {
-                    Text("Adicionar produto", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = pickerCategory == null,
-                        onClick = { pickerCategory = null },
-                        label = { Text("Todos") }
-                    )
-                    com.example.pdvasgard.data.Categories.all.forEach { cat ->
-                        FilterChip(
-                            selected = pickerCategory == cat,
-                            onClick = { pickerCategory = cat },
-                            label = { Text(cat) }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(150.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    gridItems(visibleProducts, key = { it.id }) { product ->
-                        ProductCard(
-                            product = product,
-                            onProductClick = {
-                                viewModel.addProduct(comanda.id, product) { ok, msg -> if (!ok) onMessage(msg) }
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
             if (compact) {
                 // Celular: uma aba por vez, em tela cheia
                 Column(modifier = Modifier.fillMaxSize()) {
-                    TabRow(selectedTabIndex = tab) {
-                        Tab(
-                            selected = tab == 0,
-                            onClick = { tab = 0 },
-                            text = { Text("Consumo (${consumo.size})", fontWeight = FontWeight.SemiBold) }
-                        )
-                        Tab(
-                            selected = tab == 1,
-                            onClick = { tab = 1 },
-                            text = { Text("Adicionar produto", fontWeight = FontWeight.SemiBold) }
-                        )
-                    }
+                    AsgardTabs(
+                        tabs = listOf("Consumo (${consumo.size})", "Adicionar produto"),
+                        selectedIndex = tab,
+                        onSelect = { tab = it }
+                    )
                     if (tab == 0) {
                         consumoPane(Modifier.fillMaxSize().padding(12.dp))
                     } else {
@@ -453,10 +485,31 @@ private fun ComandaDetail(
                 // Tablet: consumo e produtos lado a lado
                 Row(modifier = Modifier.fillMaxSize()) {
                     consumoPane(Modifier.weight(0.4f).fillMaxHeight().padding(12.dp))
-                    VerticalDivider(modifier = Modifier.fillMaxHeight())
+                    VerticalDivider(modifier = Modifier.fillMaxHeight(), color = asgardColors.border)
                     productPane(Modifier.weight(0.6f).fillMaxHeight().padding(12.dp))
                 }
             }
+        }
+
+        // Rodapé fixo: total e fechamento da conta
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(asgardColors.surfaceAlt)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Total da comanda",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+                MoneyText(amount = total, style = MaterialTheme.typography.displaySmall)
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            AsgardPrimaryButton(text = "Fechar conta", onClick = { showPayment = true })
         }
     }
 
@@ -479,7 +532,7 @@ private fun ComandaDetail(
     }
 
     if (showPayment) {
-        PaymentDialog(
+        PaymentSheet(
             total = total,
             onDismiss = { showPayment = false },
             onPick = { method ->
@@ -498,7 +551,7 @@ private fun ComandaDetail(
     }
 
     if (showPix) {
-        PixDialog(
+        PixSheet(
             comandaId = comanda.id,
             total = total,
             pix = pix,
@@ -512,6 +565,15 @@ private fun ComandaDetail(
 }
 
 @Composable
+private fun PaneTitle(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.titleLarge,
+        color = TextPrimary
+    )
+}
+
+@Composable
 private fun SupervisorPinDialog(
     title: String,
     description: String,
@@ -520,69 +582,100 @@ private fun SupervisorPinDialog(
 ) {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
-    AlertDialog(
+    AsgardDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = title,
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(description, fontSize = 13.sp, color = Color.Gray)
-                OutlinedTextField(
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
+                AsgardTextField(
                     value = pin,
                     onValueChange = { pin = it },
-                    label = { Text("PIN do supervisor") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    label = "PIN do supervisor",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    modifier = Modifier.fillMaxWidth()
+                    visualTransformation = PasswordVisualTransformation()
                 )
                 if (error.isNotBlank()) {
-                    Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    AsgardErrorText(error)
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(pin) { error = it } }) { Text("Autorizar") }
+            AsgardDangerButton(text = "Autorizar", onClick = { onConfirm(pin) { error = it } })
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
+            AsgardSecondaryButton(text = "Cancelar", onClick = onDismiss)
         }
     )
 }
 
 @Composable
-private fun PaymentDialog(total: Double, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Forma de pagamento") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Total: R$ %.2f".format(total), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                listOf(
-                    ComandaViewModel.PAY_CASH,
-                    ComandaViewModel.PAY_CREDIT,
-                    ComandaViewModel.PAY_DEBIT,
-                    ComandaViewModel.PAY_PIX
-                ).forEach { method ->
-                    Button(
-                        onClick = { onPick(method) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                    ) {
-                        Text(paymentLabel(method), fontWeight = FontWeight.Bold)
-                    }
+private fun PaymentSheet(total: Double, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val options: List<Triple<String, String, ImageVector>> = listOf(
+        Triple(ComandaViewModel.PAY_CASH, "Dinheiro", Icons.Default.Payments),
+        Triple(ComandaViewModel.PAY_CREDIT, "Crédito", Icons.Default.CreditCard),
+        Triple(ComandaViewModel.PAY_DEBIT, "Débito", Icons.Default.AccountBalance),
+        Triple(ComandaViewModel.PAY_PIX, "Pix", Icons.Default.QrCode),
+    )
+    AsgardSheet(onDismissRequest = onDismiss, title = "Forma de pagamento") {
+        Text("Total", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+        MoneyText(amount = total, style = MaterialTheme.typography.displaySmall)
+        options.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { (method, label, icon) ->
+                    PaymentOption(
+                        label = label,
+                        icon = icon,
+                        highlighted = method == ComandaViewModel.PAY_PIX,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onPick(method) }
+                    )
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
         }
-    )
+        AsgardSecondaryButton(
+            text = "Cancelar",
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @Composable
-private fun PixDialog(
+private fun PaymentOption(
+    label: String,
+    icon: ImageVector,
+    highlighted: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    AsgardCard(
+        modifier = modifier,
+        onClick = onClick,
+        contentPadding = PaddingValues(16.dp),
+        borderColor = if (highlighted) Orange else asgardColors.border
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (highlighted) Orange else asgardColors.oliveText,
+            modifier = Modifier.size(28.dp)
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            label.uppercase(),
+            style = MaterialTheme.typography.titleMedium,
+            color = TextPrimary
+        )
+    }
+}
+
+@Composable
+private fun PixSheet(
     comandaId: Long,
     total: Double,
     pix: PixConfig,
@@ -593,34 +686,94 @@ private fun PixDialog(
         Pix.payload(pix, total, "ASGARD$comandaId")
     }
     val qr = remember(payload) { QrCode.bitmap(payload, 600) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Pix: R$ %.2f".format(total)) },
-        text = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Image(
-                    bitmap = qr.asImageBitmap(),
-                    contentDescription = "QR Code Pix",
-                    modifier = Modifier.size(260.dp)
+    AsgardSheet(onDismissRequest = onDismiss, title = "Pix") {
+        MoneyText(amount = total, style = MaterialTheme.typography.displaySmall)
+        // Quadro branco com margem: o leitor do banco precisa de contraste
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .background(QrFrame)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                bitmap = qr.asImageBitmap(),
+                contentDescription = "QR Code Pix",
+                modifier = Modifier.size(260.dp)
+            )
+        }
+        Text(
+            "Peça para o jogador escanear no app do banco. Chave: ${pix.key}",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted
+        )
+        AsgardPrimaryButton(
+            text = "Pagamento recebido",
+            onClick = onReceived,
+            modifier = Modifier.fillMaxWidth()
+        )
+        AsgardSecondaryButton(
+            text = "Voltar",
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/** Confirmação do fechamento: selo verde chanfrado, valor em verde e forma de pagamento. */
+@Composable
+private fun ClosedSheet(info: ClosedInfo, onDismiss: () -> Unit) {
+    AsgardSheet(onDismissRequest = onDismiss, title = "Comanda fechada") {
+        Box(
+            modifier = Modifier
+                .clip(CutShape)
+                .background(asgardColors.success)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    "Peça para o jogador escanear no app do banco. Chave: ${pix.key}",
-                    fontSize = 12.sp,
-                    color = Color.Gray
+                    "PAGA",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
             }
-        },
-        confirmButton = {
-            Button(onClick = onReceived) { Text("PAGAMENTO RECEBIDO") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Voltar") }
         }
-    )
+        Text(
+            info.name,
+            style = MaterialTheme.typography.titleLarge,
+            color = TextPrimary
+        )
+        MoneyText(
+            amount = info.total,
+            style = MaterialTheme.typography.displaySmall,
+            color = asgardColors.success
+        )
+        Text(
+            "Forma de pagamento: ${paymentLabel(info.method)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextPrimary
+        )
+        if (info.message.isNotBlank()) {
+            Text(
+                info.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted
+            )
+        }
+        AsgardPrimaryButton(
+            text = "OK",
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @Composable
@@ -629,36 +782,31 @@ private fun ComandaItemRow(
     onRemoveOne: () -> Unit,
     onRemoveAll: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    AsgardCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(item.description, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 Text(
-                    "${item.quantity} x R$ %.2f".format(item.unitPrice),
-                    fontSize = 12.sp,
-                    color = Color.Gray
+                    item.description,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${item.quantity} x ${formatBrl(item.unitPrice)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
                 )
             }
-            Text(
-                "R$ %.2f".format(item.unitPrice * item.quantity),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+            MoneyText(
+                amount = item.unitPrice * item.quantity,
+                style = MaterialTheme.typography.titleMedium
             )
-            IconButton(onClick = onRemoveOne, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Remove, contentDescription = "Remover uma unidade", tint = MaterialTheme.colorScheme.error)
+            IconButton(onClick = onRemoveOne, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Remove, contentDescription = "Remover uma unidade", tint = DangerText)
             }
-            IconButton(onClick = onRemoveAll, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Delete, contentDescription = "Remover item inteiro", tint = MaterialTheme.colorScheme.error)
+            IconButton(onClick = onRemoveAll, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Delete, contentDescription = "Remover item inteiro", tint = DangerText)
             }
         }
     }

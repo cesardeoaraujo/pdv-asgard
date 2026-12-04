@@ -1,23 +1,44 @@
 package com.example.pdvasgard.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.pdvasgard.data.WorkDayEntity
+import com.example.pdvasgard.ui.components.AsgardCard
+import com.example.pdvasgard.ui.components.AsgardDialog
+import com.example.pdvasgard.ui.components.AsgardErrorText
+import com.example.pdvasgard.ui.components.AsgardPrimaryButton
+import com.example.pdvasgard.ui.components.AsgardSecondaryButton
+import com.example.pdvasgard.ui.components.AsgardSheet
+import com.example.pdvasgard.ui.components.AsgardStamp
+import com.example.pdvasgard.ui.components.AsgardTextField
+import com.example.pdvasgard.ui.components.AsgardTopBar
+import com.example.pdvasgard.ui.components.EmptyState
+import com.example.pdvasgard.ui.components.MoneyText
+import com.example.pdvasgard.ui.components.StatCard
+import com.example.pdvasgard.ui.theme.DangerText
+import com.example.pdvasgard.ui.theme.TextMuted
+import com.example.pdvasgard.ui.theme.TextPrimary
+import com.example.pdvasgard.ui.theme.asgardColors
 import com.example.pdvasgard.util.ReportPdf
 import com.example.pdvasgard.util.ReportShare
+import com.example.pdvasgard.util.formatBrl
 import com.example.pdvasgard.viewmodel.ComandaViewModel
 import com.example.pdvasgard.viewmodel.DayReport
 import com.example.pdvasgard.viewmodel.DayViewModel
@@ -27,12 +48,12 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private val pt = Locale.forLanguageTag("pt-BR")
 private val dateFmt = SimpleDateFormat("dd/MM/yyyy HH:mm", pt)
 private val dayFmt = SimpleDateFormat("dd/MM/yyyy", pt)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DayScreen(viewModel: DayViewModel) {
     val context = LocalContext.current
@@ -64,85 +85,136 @@ fun DayScreen(viewModel: DayViewModel) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Abertura e fechamento do dia", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            )
-        }
-    ) { padding ->
+    val day = openDay
+    Column(modifier = Modifier.fillMaxSize()) {
+        AsgardTopBar(
+            title = "Dia",
+            subtitle = "Abertura e fechamento",
+            stamp = {
+                AsgardStamp(
+                    text = if (day != null) "Dia aberto" else "Dia fechado",
+                    color = if (day != null) asgardColors.success else asgardColors.danger
+                )
+            }
+        )
+
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+                .weight(1f)
+                .fillMaxWidth(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Bloco oliva: faturamento em destaque, abertura e troco
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (openDay != null) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        }
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OliveBlock {
+                    if (day != null) {
+                        val p = preview
                         Text(
-                            if (openDay != null) "DIA ABERTO" else "DIA FECHADO",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            "FATURAMENTO DO DIA",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = asgardColors.oliveText
                         )
-                        val day = openDay
-                        if (day != null) {
-                            Text("Aberto em ${dateFmt.format(Date(day.openedAt))} por ${day.openedBy}")
-                            Text("Troco inicial: R$ ${"%.2f".format(day.openingCash ?: 0.0)}")
+                        MoneyText(
+                            amount = p?.total ?: 0.0,
+                            style = MaterialTheme.typography.displayMedium
+                        )
+                        Text(
+                            "Aberto em ${dateFmt.format(Date(day.openedAt))} por ${day.openedBy}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = asgardColors.oliveText
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "Comandas abertas: $openCount",
-                                color = if (openCount > 0) MaterialTheme.colorScheme.error else Color.Unspecified
+                                "Troco inicial: ",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = asgardColors.oliveText
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { export(day.id) }, modifier = Modifier.height(50.dp)) {
-                                    Text("RELATÓRIO PDF", fontWeight = FontWeight.Bold)
-                                }
-                                Button(onClick = { showClose = true }, modifier = Modifier.height(50.dp)) {
-                                    Text("FECHAR DIA", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        } else {
-                            Text("Abra o dia para começar a lançar comandas.")
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Button(onClick = { showOpen = true }, modifier = Modifier.height(50.dp)) {
-                                Text("ABRIR DIA", fontWeight = FontWeight.Bold)
-                            }
+                            MoneyText(
+                                amount = day.openingCash ?: 0.0,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
                         }
+                        Text(
+                            "Comandas abertas: $openCount",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (openCount > 0) DangerText else asgardColors.oliveText
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AsgardSecondaryButton(
+                                text = "Relatório PDF",
+                                onClick = { export(day.id) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AsgardPrimaryButton(
+                                text = "Fechar dia",
+                                onClick = { showClose = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Text(
+                            "Abra o dia para começar a lançar comandas.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = TextPrimary
+                        )
+                        AsgardPrimaryButton(
+                            text = "Abrir dia",
+                            onClick = { showOpen = true },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
 
-            if (openDay != null) {
+            if (day != null) {
+                val p = preview
+                val expectedCash = p?.expectedCash ?: (day.openingCash ?: 0.0)
                 item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Resumo até agora", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            val p = preview
-                            Text("Comandas fechadas: ${p?.comandas?.size ?: 0}")
-                            Text(
-                                "Faturamento: R$ ${"%.2f".format(p?.total ?: 0.0)}",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            listOf(
-                                ComandaViewModel.PAY_CASH to "Dinheiro",
-                                ComandaViewModel.PAY_CREDIT to "Crédito",
-                                ComandaViewModel.PAY_DEBIT to "Débito",
-                                ComandaViewModel.PAY_PIX to "Pix"
-                            ).forEach { (method, label) ->
-                                Text("$label: R$ ${"%.2f".format(p?.byPayment?.get(method) ?: 0.0)}", fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        StatCard(
+                            label = "Comandas fechadas",
+                            value = "${p?.comandas?.size ?: 0}",
+                            modifier = Modifier.weight(1f),
+                            valueColor = TextPrimary
+                        )
+                        StatCard(
+                            label = "Dinheiro esperado",
+                            value = formatBrl(expectedCash),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                item {
+                    AsgardCard {
+                        Text(
+                            "POR FORMA DE PAGAMENTO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        listOf(
+                            ComandaViewModel.PAY_CASH to "Dinheiro",
+                            ComandaViewModel.PAY_CREDIT to "Crédito",
+                            ComandaViewModel.PAY_DEBIT to "Débito",
+                            ComandaViewModel.PAY_PIX to "Pix"
+                        ).forEach { (method, label) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextPrimary
+                                )
+                                MoneyText(
+                                    amount = p?.byPayment?.get(method) ?: 0.0,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
                             }
                         }
                     }
@@ -150,13 +222,22 @@ fun DayScreen(viewModel: DayViewModel) {
             }
 
             item {
-                Text("Dias fechados", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "DIAS FECHADOS",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary
+                )
             }
             if (closedDays.isEmpty()) {
-                item { Text("Nenhum dia fechado ainda.", color = Color.Gray) }
+                item {
+                    EmptyState(
+                        icon = Icons.Default.DateRange,
+                        message = "Nenhum dia fechado ainda."
+                    )
+                }
             }
-            items(closedDays, key = { it.id }) { day ->
-                ClosedDayRow(day = day, onPdf = { export(day.id) })
+            items(closedDays, key = { it.id }) { closedDay ->
+                ClosedDayRow(day = closedDay, onPdf = { export(closedDay.id) })
             }
         }
     }
@@ -177,9 +258,8 @@ fun DayScreen(viewModel: DayViewModel) {
         )
     }
 
-    val day = openDay
     if (showClose && day != null) {
-        CloseDayDialog(
+        CloseDaySheet(
             day = day,
             report = preview,
             openCount = openCount,
@@ -199,28 +279,45 @@ fun DayScreen(viewModel: DayViewModel) {
     }
 }
 
+/** Bloco de destaque em oliva, com borda oliva. */
+@Composable
+private fun OliveBlock(content: @Composable ColumnScope.() -> Unit) {
+    val shape = MaterialTheme.shapes.medium
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(asgardColors.olive)
+            .border(1.dp, asgardColors.oliveBorder, shape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content
+    )
+}
+
 @Composable
 private fun ClosedDayRow(day: WorkDayEntity, onPdf: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AsgardCard {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(dayFmt.format(Date(day.openedAt)), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    dayFmt.format(Date(day.openedAt)),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
                 Text(
                     "Aberto por ${day.openedBy}" +
                         (day.closedBy?.let { " • Fechado por $it" } ?: ""),
-                    fontSize = 12.sp,
-                    color = Color.Gray
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
                 )
             }
-            OutlinedButton(onClick = onPdf) {
-                Text("RELATÓRIO PDF")
-            }
+            Spacer(modifier = Modifier.width(8.dp))
+            AsgardSecondaryButton(text = "Relatório PDF", onClick = onPdf)
         }
     }
 }
@@ -232,42 +329,41 @@ private fun OpenDayDialog(
 ) {
     var cashText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
-    AlertDialog(
+    AsgardDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Abrir o dia") },
+        title = "Abrir o dia",
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AsgardTextField(
                     value = cashText,
                     onValueChange = { cashText = it },
-                    label = { Text("Troco inicial em caixa (R$)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Troco inicial em caixa (R$)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
                 Text(
                     "Deixe em branco se não houver troco. O vendedor do turno será registrado como responsável pela abertura.",
-                    fontSize = 12.sp,
-                    color = Color.Gray
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
                 )
                 if (error.isNotBlank()) {
-                    Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    AsgardErrorText(error)
                 }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                onConfirm(cashText.replace(",", ".").toDoubleOrNull()) { error = it }
-            }) { Text("ABRIR DIA") }
+            AsgardPrimaryButton(
+                text = "Abrir dia",
+                onClick = { onConfirm(cashText.replace(",", ".").toDoubleOrNull()) { error = it } }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
+            AsgardSecondaryButton(text = "Cancelar", onClick = onDismiss)
         }
     )
 }
 
 @Composable
-private fun CloseDayDialog(
+private fun CloseDaySheet(
     day: WorkDayEntity,
     report: DayReport?,
     openCount: Int,
@@ -277,45 +373,88 @@ private fun CloseDayDialog(
     var countedText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     val expected = report?.expectedCash ?: (day.openingCash ?: 0.0)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Fechar o dia") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (openCount > 0) {
-                    Text(
-                        "Há $openCount comanda(s) aberta(s). Feche todas antes de fechar o dia.",
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Text("Faturamento do dia: R$ ${"%.2f".format(report?.total ?: 0.0)}")
-                Text("Dinheiro esperado no caixa: R$ ${"%.2f".format(expected)}")
-                OutlinedTextField(
-                    value = countedText,
-                    onValueChange = { countedText = it },
-                    label = { Text("Dinheiro contado no caixa (R$)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    "Ao fechar, o relatório em PDF é gerado para imprimir ou compartilhar.",
-                    fontSize = 12.sp,
-                    color = Color.Gray
-                )
-                if (error.isNotBlank()) {
-                    Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = {
-                onConfirm(countedText.replace(",", ".").toDoubleOrNull()) { error = it }
-            }) { Text("FECHAR DIA") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
+    val counted = countedText.replace(",", ".").toDoubleOrNull()
+
+    AsgardSheet(onDismissRequest = onDismiss, title = "Fechar o dia") {
+        if (openCount > 0) {
+            AsgardErrorText(
+                "Há $openCount comanda(s) aberta(s). Feche todas antes de fechar o dia."
+            )
         }
-    )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Faturamento", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                MoneyText(amount = report?.total ?: 0.0, style = MaterialTheme.typography.titleLarge)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Dinheiro esperado", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                MoneyText(amount = expected, style = MaterialTheme.typography.titleLarge)
+            }
+        }
+
+        AsgardTextField(
+            value = countedText,
+            onValueChange = { countedText = it },
+            label = "Dinheiro contado no caixa (R$)",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+        )
+
+        if (counted != null) {
+            CashDifference(difference = counted - expected)
+        }
+
+        Text(
+            "Ao fechar, o relatório em PDF é gerado para imprimir ou compartilhar.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted
+        )
+        if (error.isNotBlank()) {
+            AsgardErrorText(error)
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AsgardSecondaryButton(
+                text = "Cancelar",
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f)
+            )
+            AsgardPrimaryButton(
+                text = "Fechar dia",
+                onClick = { onConfirm(counted) { error = it } },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+/**
+ * Diferença entre o contado e o esperado. Apenas exibição: não bloqueia o fechamento.
+ * Sempre com texto e ícone, nunca só pela cor.
+ */
+@Composable
+private fun CashDifference(difference: Double) {
+    val cents = kotlin.math.round(difference * 100).toLong()
+    val (text, color, icon) = when {
+        cents == 0L -> Triple("Caixa confere", asgardColors.success, Icons.Default.CheckCircle)
+        cents > 0L -> Triple(
+            "Sobra de ${formatBrl(abs(cents) / 100.0)}",
+            asgardColors.warning,
+            Icons.Default.Warning
+        )
+        else -> Triple(
+            "Falta de ${formatBrl(abs(cents) / 100.0)}",
+            DangerText,
+            Icons.Default.Warning
+        )
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = color)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.titleMedium,
+            color = color
+        )
+    }
 }

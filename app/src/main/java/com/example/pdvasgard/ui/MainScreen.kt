@@ -1,5 +1,6 @@
 package com.example.pdvasgard.ui
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.pdvasgard.ui.components.AsgardBottomBar
+import com.example.pdvasgard.ui.components.AsgardNavItem
 import com.example.pdvasgard.viewmodel.ComandaViewModel
 import com.example.pdvasgard.viewmodel.DayViewModel
 import com.example.pdvasgard.viewmodel.OperatorViewModel
@@ -36,19 +39,16 @@ fun MainScreen(
 
     // Com tela de ponta a ponta (edge-to-edge), o teclado não redimensiona a tela sozinho.
     // imePadding() faz o conteúdo subir acima do teclado, para o campo em edição continuar visível.
+    // As telas cuidam da barra de status (topo); a barra inferior cuida da barra de navegação.
     Scaffold(
         modifier = Modifier.imePadding(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            NavigationBar {
-                items.forEach { screen ->
-                    NavigationBarItem(
-                        icon = { Icon(screen.icon, contentDescription = screen.title) },
-                        label = { Text(screen.title) },
-                        selected = currentScreen == screen,
-                        onClick = { currentScreen = screen }
-                    )
-                }
-            }
+            AsgardBottomBar(
+                items = items.map { AsgardNavItem(it.title, it.icon) },
+                selectedIndex = items.indexOf(currentScreen),
+                onSelect = { currentScreen = items[it] }
+            )
         }
     ) { innerPadding ->
         Surface(

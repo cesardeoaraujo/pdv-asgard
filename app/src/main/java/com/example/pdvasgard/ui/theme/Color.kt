@@ -27,6 +27,9 @@ val Info = Color(0xFF3498DB)
 /** Cor de destaque para o PDF impresso (fundo continua branco). */
 val PdfAccent = Color(0xFFB34A1E)
 
+/** Quadro do QR Code do Pix: branco, para o leitor do banco. */
+val QrFrame = Color(0xFFFFFFFF)
+
 internal val AsgardColorScheme = darkColorScheme(
     primary = Orange,
     onPrimary = Background,
