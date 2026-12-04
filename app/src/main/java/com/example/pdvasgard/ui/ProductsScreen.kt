@@ -1,5 +1,6 @@
 package com.example.pdvasgard.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -10,25 +11,39 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.pdvasgard.data.Categories
 import com.example.pdvasgard.data.LOW_STOCK_THRESHOLD
 import com.example.pdvasgard.data.ProductEntity
+import com.example.pdvasgard.ui.components.AsgardCard
+import com.example.pdvasgard.ui.components.AsgardChip
+import com.example.pdvasgard.ui.components.AsgardDangerButton
+import com.example.pdvasgard.ui.components.AsgardDialog
+import com.example.pdvasgard.ui.components.AsgardErrorText
+import com.example.pdvasgard.ui.components.AsgardPrimaryButton
+import com.example.pdvasgard.ui.components.AsgardSecondaryButton
+import com.example.pdvasgard.ui.components.AsgardStamp
+import com.example.pdvasgard.ui.components.AsgardTextField
+import com.example.pdvasgard.ui.components.AsgardTopBar
+import com.example.pdvasgard.ui.components.EmptyState
+import com.example.pdvasgard.ui.components.MoneyText
+import com.example.pdvasgard.ui.theme.DangerText
+import com.example.pdvasgard.ui.theme.Orange
+import com.example.pdvasgard.ui.theme.TextMuted
+import com.example.pdvasgard.ui.theme.TextPrimary
+import com.example.pdvasgard.ui.theme.asgardColors
 import com.example.pdvasgard.viewmodel.ProductViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductsScreen(viewModel: ProductViewModel) {
     val products by viewModel.products.collectAsState()
@@ -46,90 +61,77 @@ fun ProductsScreen(viewModel: ProductViewModel) {
     val outOfStock = products.count { it.stockQuantity <= 0 }
     val lowStock = products.count { it.stockQuantity in 1..LOW_STOCK_THRESHOLD }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Produtos", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    Column(modifier = Modifier.fillMaxSize()) {
+        AsgardTopBar(
+            title = "Produtos",
+            subtitle = "${products.size} produtos  •  $lowStock com estoque baixo  •  $outOfStock sem estoque"
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AsgardTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = "Buscar produto",
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AsgardChip(text = "Todos", selected = category == null, onClick = { category = null })
+                Categories.all.forEach { cat ->
+                    AsgardChip(text = cat, selected = category == cat, onClick = { category = cat })
+                }
+            }
+
+            if (filtered.isEmpty()) {
+                EmptyState(
+                    icon = Icons.Default.Inventory,
+                    message = if (products.isEmpty()) "Nenhum produto cadastrado." else "Nenhum produto encontrado.",
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filtered, key = { it.id }) { product ->
+                        ProductRow(
+                            product = product,
+                            onAdjust = { delta -> viewModel.adjustStock(product, delta) },
+                            onEdit = {
+                                editing = product
+                                showForm = true
+                            },
+                            onDelete = { toDelete = product }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Ação principal em largura total, no rodapé
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(asgardColors.surfaceAlt)
+                .padding(16.dp)
+        ) {
+            AsgardPrimaryButton(
+                text = "Novo produto",
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     editing = null
                     showForm = true
                 }
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Novo produto")
-            }
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            item {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Buscar produto") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            item {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = category == null,
-                        onClick = { category = null },
-                        label = { Text("Todos") }
-                    )
-                    Categories.all.forEach { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat) }
-                        )
-                    }
-                }
-            }
-            item {
-                Text(
-                    "${products.size} produtos  •  $lowStock com estoque baixo  •  $outOfStock sem estoque",
-                    fontSize = 12.sp,
-                    color = Color.Gray
-                )
-            }
-
-            if (filtered.isEmpty()) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            if (products.isEmpty()) "Nenhum produto cadastrado." else "Nenhum produto encontrado.",
-                            color = Color.Gray
-                        )
-                    }
-                }
-            } else {
-                items(filtered, key = { it.id }) { product ->
-                    ProductRow(
-                        product = product,
-                        onAdjust = { delta -> viewModel.adjustStock(product, delta) },
-                        onEdit = {
-                            editing = product
-                            showForm = true
-                        },
-                        onDelete = { toDelete = product }
-                    )
-                }
-            }
+            )
         }
     }
 
@@ -146,34 +148,34 @@ fun ProductsScreen(viewModel: ProductViewModel) {
     }
 
     toDelete?.let { product ->
-        AlertDialog(
+        AsgardDialog(
             onDismissRequest = { toDelete = null },
-            title = { Text("Excluir produto?") },
+            title = "Excluir produto?",
             text = {
                 Text(
-                    "\"${product.name}\" sai do cadastro. Comandas já lançadas com este item não são alteradas."
+                    "\"${product.name}\" sai do cadastro. Comandas já lançadas com este item não são alteradas.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextPrimary
                 )
             },
             confirmButton = {
-                Button(
+                AsgardDangerButton(
+                    text = "Excluir",
                     onClick = {
                         viewModel.delete(product)
                         toDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("EXCLUIR")
-                }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { toDelete = null }) { Text("Cancelar") }
+                AsgardSecondaryButton(text = "Cancelar", onClick = { toDelete = null })
             }
         )
     }
 }
 
 /**
- * Cartão do produto em duas linhas: nome e categoria em cima; preço, estoque e ações embaixo.
+ * Cartão do produto em duas partes: nome, categoria e preço; embaixo, estoque com selo e ações.
  * Cabe em celular sem apertar o nome.
  */
 @Composable
@@ -183,60 +185,68 @@ private fun ProductRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val stockColor = if (product.stockQuantity <= LOW_STOCK_THRESHOLD) {
-        MaterialTheme.colorScheme.error
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
+    val outOfStock = product.stockQuantity <= 0
+    val lowStock = !outOfStock && product.stockQuantity <= LOW_STOCK_THRESHOLD
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 6.dp)) {
-            Text(
-                product.name,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(product.category, fontSize = 12.sp, color = Color.Gray)
-            Spacer(modifier = Modifier.height(6.dp))
+    AsgardCard(contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    product.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    product.category,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+            }
+            MoneyText(amount = product.price, style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(modifier = Modifier.height(6.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Selo de estoque: sempre com texto
+            when {
+                outOfStock -> AsgardStamp(text = "Sem estoque", color = DangerText)
+                lowStock -> AsgardStamp(text = "Estoque baixo", color = asgardColors.warning)
+                else -> Text(
+                    "Estoque",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+
+            // Ajuste rápido de estoque
+            IconButton(
+                onClick = { onAdjust(-1) },
+                enabled = product.stockQuantity > 0,
+                modifier = Modifier.size(48.dp)
             ) {
-                Text(
-                    "R$ %.2f".format(product.price),
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f)
-                )
-
-                // Ajuste rápido de estoque
-                IconButton(onClick = { onAdjust(-1) }, enabled = product.stockQuantity > 0) {
-                    Icon(Icons.Default.Remove, contentDescription = "Diminuir estoque")
-                }
-                Text(
-                    text = "${product.stockQuantity}",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = stockColor,
-                    modifier = Modifier.width(44.dp),
-                    textAlign = TextAlign.Center
-                )
-                IconButton(onClick = { onAdjust(1) }) {
-                    Icon(Icons.Default.Add, contentDescription = "Aumentar estoque")
-                }
-                IconButton(onClick = onEdit) {
-                    Icon(Icons.Default.Edit, contentDescription = "Editar produto")
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, contentDescription = "Excluir produto", tint = MaterialTheme.colorScheme.error)
-                }
+                Icon(Icons.Default.Remove, contentDescription = "Diminuir estoque")
+            }
+            Text(
+                text = "${product.stockQuantity}",
+                style = MaterialTheme.typography.titleLarge,
+                color = if (lowStock || outOfStock) asgardColors.warning else TextPrimary,
+                modifier = Modifier.width(44.dp),
+                textAlign = TextAlign.Center
+            )
+            IconButton(onClick = { onAdjust(1) }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Add, contentDescription = "Aumentar estoque")
+            }
+            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Edit, contentDescription = "Editar produto", tint = Orange)
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Delete, contentDescription = "Excluir produto", tint = DangerText)
             }
         }
     }
@@ -256,65 +266,62 @@ private fun ProductFormDialog(
     var category by remember(initial) { mutableStateOf(initial?.category ?: Categories.CONSUMIVEIS) }
     var error by remember(initial) { mutableStateOf("") }
 
-    AlertDialog(
+    AsgardDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Novo produto" else "Editar produto") },
+        title = if (initial == null) "Novo produto" else "Editar produto",
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AsgardTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nome") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Nome"
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AsgardTextField(
                         value = priceText,
                         onValueChange = { priceText = it },
-                        label = { Text("Preço (R$)") },
-                        singleLine = true,
+                        label = "Preço (R$)",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
+                    AsgardTextField(
                         value = stockText,
                         onValueChange = { stockText = it },
-                        label = { Text("Estoque") },
-                        singleLine = true,
+                        label = "Estoque",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Text("Categoria", fontSize = 12.sp, color = Color.Gray)
+                Text(
+                    "Categoria",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextMuted
+                )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Categories.all.forEach { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat) }
-                        )
+                        AsgardChip(text = cat, selected = category == cat, onClick = { category = cat })
                     }
                 }
                 if (error.isNotBlank()) {
-                    Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    AsgardErrorText(error)
                 }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val price = priceText.replace(",", ".").toDoubleOrNull() ?: -1.0
-                val stock = stockText.toIntOrNull() ?: -1
-                onSave(name, price, stock, category) { error = it }
-            }) {
-                Text("Salvar")
-            }
+            AsgardPrimaryButton(
+                text = "Salvar",
+                onClick = {
+                    val price = priceText.replace(",", ".").toDoubleOrNull() ?: -1.0
+                    val stock = stockText.toIntOrNull() ?: -1
+                    onSave(name, price, stock, category) { error = it }
+                }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
+            AsgardSecondaryButton(text = "Cancelar", onClick = onDismiss)
         }
     )
 }
