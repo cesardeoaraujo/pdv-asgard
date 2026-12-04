@@ -6,7 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pdvasgard.ui.MainScreen
-import com.example.pdvasgard.ui.theme.PDVAsgardTheme
+import com.example.pdvasgard.ui.theme.AsgardTheme
 import com.example.pdvasgard.viewmodel.ComandaViewModel
 import com.example.pdvasgard.viewmodel.DayViewModel
 import com.example.pdvasgard.viewmodel.OperatorViewModel
@@ -17,7 +17,7 @@ class  MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            PDVAsgardTheme {
+            AsgardTheme {
                 val productViewModel: ProductViewModel = viewModel()
                 val comandaViewModel: ComandaViewModel = viewModel()
                 val operatorViewModel: OperatorViewModel = viewModel()
