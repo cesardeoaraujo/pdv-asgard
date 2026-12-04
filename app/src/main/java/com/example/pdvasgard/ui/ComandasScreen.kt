@@ -1,5 +1,9 @@
 package com.example.pdvasgard.ui
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +32,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.example.pdvasgard.data.Categories
 import com.example.pdvasgard.data.ComandaItemEntity
 import com.example.pdvasgard.data.ComandaSummary
+import com.example.pdvasgard.ui.components.AsgardBanner
 import com.example.pdvasgard.ui.components.AsgardCard
 import com.example.pdvasgard.ui.components.AsgardChip
 import com.example.pdvasgard.ui.components.AsgardDangerButton
@@ -370,6 +376,16 @@ private fun ComandaDetail(
     var showPix by remember { mutableStateOf(false) }
     var pickerCategory by remember { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableStateOf(0) }
+    // Banner de confirmação ao lançar produto ou serviço
+    var bannerText by remember { mutableStateOf("") }
+    var bannerVisible by remember { mutableStateOf(false) }
+    var addCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(addCount) {
+        if (addCount > 0) {
+            delay(2500)
+            bannerVisible = false
+        }
+    }
     val visibleProducts = products.filter { pickerCategory == null || it.category == pickerCategory }
 
     fun finish(method: String) {
@@ -390,9 +406,10 @@ private fun ComandaDetail(
             onBack = onBack
         )
 
-        BoxWithConstraints(modifier = Modifier
+        Box(modifier = Modifier
             .weight(1f)
             .fillMaxWidth()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val compact = maxWidth < 600.dp
 
             // Consumo lançado na comanda
@@ -459,7 +476,15 @@ private fun ComandaDetail(
                             ProductCard(
                                 product = product,
                                 onProductClick = {
-                                    viewModel.addProduct(comanda.id, product) { ok, msg -> if (!ok) onMessage(msg) }
+                                    viewModel.addProduct(comanda.id, product) { ok, msg ->
+                                        if (ok) {
+                                            bannerText = "${product.name} adicionado à comanda"
+                                            bannerVisible = true
+                                            addCount++
+                                        } else {
+                                            onMessage(msg)
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -489,6 +514,23 @@ private fun ComandaDetail(
                     productPane(Modifier.weight(0.6f).fillMaxHeight().padding(12.dp))
                 }
             }
+        }
+
+        // Banner no topo da área de lançamento; não intercepta toques fora dele
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = bannerVisible,
+                enter = fadeIn() + slideInVertically { -it },
+                exit = fadeOut() + slideOutVertically { -it },
+            ) {
+                AsgardBanner(text = bannerText)
+            }
+        }
         }
 
         // Rodapé fixo: total e fechamento da conta

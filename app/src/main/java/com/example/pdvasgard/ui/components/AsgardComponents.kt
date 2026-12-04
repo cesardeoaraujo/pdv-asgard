@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,7 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -163,6 +167,7 @@ fun AsgardPrimaryButton(
         enabled = enabled,
         modifier = modifier.heightIn(min = 52.dp),
         shape = CutShape,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Orange,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -170,7 +175,12 @@ fun AsgardPrimaryButton(
             disabledContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f),
         ),
     ) {
-        Text(text = text.uppercase(), style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = text.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -188,12 +198,18 @@ fun AsgardSecondaryButton(
         modifier = modifier.heightIn(min = 52.dp),
         shape = MaterialTheme.shapes.small,
         border = BorderStroke(1.dp, asgardColors.borderStrong),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
         colors = ButtonDefaults.outlinedButtonColors(
             contentColor = TextPrimary,
             disabledContentColor = TextMuted,
         ),
     ) {
-        Text(text = text.uppercase(), style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = text.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -573,6 +589,37 @@ fun AsgardErrorText(text: String, modifier: Modifier = Modifier) {
 fun AsgardLoading(modifier: Modifier = Modifier) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(color = Orange)
+    }
+}
+
+/**
+ * Banner de confirmação (verde, com ícone e texto). Anunciado por leitores de tela.
+ */
+@Composable
+fun AsgardBanner(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(asgardColors.success)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Default.Check,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimary,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onPrimary,
+        )
     }
 }
 
