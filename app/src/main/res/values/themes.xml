@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Tema da Activity: escuro, sem clarão branco na abertura. -->
+    <style name="Theme.PDVAsgard" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/asgard_background</item>
+        <item name="android:colorBackground">@color/asgard_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/asgard_surface_alt</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
 
-    <style name="Theme.PDVAsgard" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Splash: fundo Background, depois segue para o tema do app. -->
+    <style name="Theme.PDVAsgard.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/asgard_background</item>
+        <item name="postSplashScreenTheme">@style/Theme.PDVAsgard</item>
+    </style>
 </resources>
