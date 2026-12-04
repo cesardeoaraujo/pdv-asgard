@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Chaves de assinatura da Play Store: nunca versionar
+keystore.properties
+*.jks
+*.keystore
