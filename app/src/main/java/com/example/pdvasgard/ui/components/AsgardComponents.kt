@@ -465,7 +465,7 @@ fun AsgardTabs(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
+                    .height(52.dp)
                     .selectable(
                         selected = selected,
                         onClick = { onSelect(index) },
@@ -473,7 +473,6 @@ fun AsgardTabs(
                     ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = label.uppercase(),
                     style = MaterialTheme.typography.titleMedium,
