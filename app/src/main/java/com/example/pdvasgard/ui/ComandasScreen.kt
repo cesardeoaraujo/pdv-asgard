@@ -476,9 +476,9 @@ private fun ComandaDetail(
                         onSelect = { tab = it }
                     )
                     if (tab == 0) {
-                        consumoPane(Modifier.fillMaxSize().padding(12.dp))
+                        consumoPane(Modifier.weight(1f).fillMaxWidth().padding(12.dp))
                     } else {
-                        productPane(Modifier.fillMaxSize().padding(12.dp))
+                        productPane(Modifier.weight(1f).fillMaxWidth().padding(12.dp))
                     }
                 }
             } else {
