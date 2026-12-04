@@ -25,4 +25,7 @@ interface ProductDao {
 
     @Query("SELECT * FROM products WHERE id = :productId")
     suspend fun getProductById(productId: Long): ProductEntity?
+
+    @Query("SELECT * FROM products WHERE name = :name LIMIT 1")
+    suspend fun getProductByName(name: String): ProductEntity?
 }

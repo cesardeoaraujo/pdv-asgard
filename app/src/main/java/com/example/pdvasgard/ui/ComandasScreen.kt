@@ -7,6 +7,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -143,6 +144,9 @@ private fun ComandasList(
     var newName by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
     var newError by remember { mutableStateOf("") }
+    var newOnList by remember { mutableStateOf(false) }
+    val products by viewModel.products.collectAsState()
+    val rental = products.firstOrNull { it.name == ComandaViewModel.rentalProductName(newOnList) }
 
     val q = query.trim()
     val digits = q.filter { it.isDigit() }
@@ -265,7 +269,30 @@ private fun ComandasList(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
             )
 
-            // Bloco oliva com o aluguel lançado automaticamente
+            // Escolha da tarifa: jogador na lista usa o preço "Aluguel do campo (lista)"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { newOnList = !newOnList },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = newOnList,
+                    onCheckedChange = { newOnList = it },
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = Orange,
+                        uncheckedColor = TextMuted,
+                        checkmarkColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                )
+                Text(
+                    "Jogador na lista",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = TextPrimary
+                )
+            }
+
+            // Bloco oliva com o aluguel lançado automaticamente, conforme a escolha acima
             val blockShape = MaterialTheme.shapes.medium
             Column(
                 modifier = Modifier
@@ -287,13 +314,13 @@ private fun ComandasList(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        ComandaViewModel.RENTAL_DESCRIPTION,
+                        rental?.name ?: ComandaViewModel.rentalProductName(newOnList),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     MoneyText(
-                        amount = ComandaViewModel.RENTAL_FEE,
+                        amount = rental?.price ?: 0.0,
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
@@ -313,7 +340,7 @@ private fun ComandasList(
                     text = "Abrir",
                     modifier = Modifier.weight(2f),
                     onClick = {
-                        viewModel.openComanda(newName, newPhone) { id, msg ->
+                        viewModel.openComanda(newName, newPhone, newOnList) { id, msg ->
                             if (id != null) {
                                 showNew = false
                                 onOpen(id)

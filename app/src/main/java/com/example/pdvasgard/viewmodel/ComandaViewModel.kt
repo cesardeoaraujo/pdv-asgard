@@ -39,8 +39,12 @@ class ComandaViewModel(application: Application) : AndroidViewModel(application)
 
     fun itemsOf(comandaId: Long): Flow<List<ComandaItemEntity>> = comandaDao.getItems(comandaId)
 
-    /** Abre a comanda com o vendedor do turno e lança o aluguel do campo. Devolve o id da comanda. */
-    fun openComanda(name: String, phone: String, onResult: (Long?, String) -> Unit) {
+    /**
+     * Abre a comanda com o vendedor do turno e lança o aluguel do campo.
+     * [onList] escolhe a tarifa de lista; o preço vem do cadastro de Produtos.
+     * Devolve o id da comanda.
+     */
+    fun openComanda(name: String, phone: String, onList: Boolean, onResult: (Long?, String) -> Unit) {
         val cleanName = name.trim()
         val cleanPhone = phone.filter { it.isDigit() }
         if (cleanName.isEmpty()) {
@@ -64,6 +68,10 @@ class ComandaViewModel(application: Application) : AndroidViewModel(application)
                     onResult(null, "Abra o dia na aba Dia antes de abrir comandas.")
                     return@launch
                 }
+                val rental = productDao.getProductByName(rentalProductName(onList))
+                    ?: throw IllegalStateException(
+                        "Cadastre o produto \"${rentalProductName(onList)}\" em Produtos antes de abrir comandas."
+                    )
                 val comandaId = db.withTransaction {
                     val id = comandaDao.insertComanda(
                         ComandaEntity(
@@ -77,8 +85,8 @@ class ComandaViewModel(application: Application) : AndroidViewModel(application)
                         ComandaItemEntity(
                             comandaId = id,
                             productId = null,
-                            description = RENTAL_DESCRIPTION,
-                            unitPrice = RENTAL_FEE,
+                            description = rental.name,
+                            unitPrice = rental.price,
                             quantity = 1
                         )
                     )
@@ -195,8 +203,12 @@ class ComandaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     companion object {
-        const val RENTAL_FEE = 20.0
-        const val RENTAL_DESCRIPTION = "Aluguel do campo"
+        /** Nomes dos produtos de aluguel no cadastro. Não renomear: a abertura usa estes nomes. */
+        const val RENTAL_NAME = "Aluguel do campo"
+        const val RENTAL_LIST_NAME = "Aluguel do campo (lista)"
+
+        fun rentalProductName(onList: Boolean): String = if (onList) RENTAL_LIST_NAME else RENTAL_NAME
+
         const val PAY_CASH = "DINHEIRO"
         const val PAY_CREDIT = "CREDITO"
         const val PAY_DEBIT = "DEBITO"
