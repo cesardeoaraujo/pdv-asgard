@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PDV Asgard"
+rootProject.name = "PDVAsgard"
 include(":app")
  
